@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.telecom.TelecomManager
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -21,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 
 /** হোম: রিসেন্ট কলস আর সেটিংস। ডায়াল করতে নিচের লাল বাটন। */
 class MainActivity : AppCompatActivity() {
@@ -37,6 +39,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etPass: EditText
     private lateinit var spTransport: Spinner
     private lateinit var btnRole: Button
+    private lateinit var swTelecom: SwitchCompat
+    private lateinit var tvTelecomStatus: TextView
+    private lateinit var btnTelecomSettings: Button
+    private var ignoreSwitch = false
     private val all = mutableListOf<Recent>()
     private val shown = mutableListOf<Recent>()
     private lateinit var adapter: RecentAdapter
@@ -73,7 +79,11 @@ class MainActivity : AppCompatActivity() {
         adapter = RecentAdapter(this, shown) { redial(it) }
         lvRecent.adapter = adapter
         lvRecent.emptyView = findViewById(R.id.tvEmpty)
-        lvRecent.setOnItemClickListener { _, _, pos, _ -> openDialer(shown[pos].number) }
+        lvRecent.setOnItemClickListener { _, _, pos, _ ->
+            startActivity(
+                Intent(this, CallDetailsActivity::class.java).putExtra("number", shown[pos].number)
+            )
+        }
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
@@ -101,6 +111,23 @@ class MainActivity : AppCompatActivity() {
         }
         btnRole.setOnClickListener { requestDialerRole() }
 
+        swTelecom = findViewById(R.id.swTelecom)
+        tvTelecomStatus = findViewById(R.id.tvTelecomStatus)
+        btnTelecomSettings = findViewById(R.id.btnTelecomSettings)
+        ignoreSwitch = true
+        swTelecom.isChecked = prefs.getBoolean("telecom", false)
+        ignoreSwitch = false
+        if (swTelecom.isChecked) TelecomAccount.register(this)
+        swTelecom.setOnCheckedChangeListener { _, on -> if (!ignoreSwitch) onTelecomToggled(on) }
+        btnTelecomSettings.setOnClickListener {
+            try {
+                startActivity(Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS))
+            } catch (e: Exception) {
+                Toast.makeText(this, "সেটিংস খোলা যায়নি। ফোনের সেটিংসে Calls → Calling accounts দেখুন", Toast.LENGTH_LONG).show()
+            }
+        }
+        updateTelecomUi()
+
         selectTab(false)
         requestPerms()
     }
@@ -108,6 +135,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateRoleButton()
+        updateTelecomUi()
         loadRecents()
     }
 
@@ -167,7 +195,37 @@ class MainActivity : AppCompatActivity() {
             .putString("user", user)
             .putString("pass", etPass.text.toString())
             .apply()
+        if (prefs.getBoolean("telecom", false)) TelecomAccount.register(this)
         Toast.makeText(this, "SIP অ্যাকাউন্ট সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun onTelecomToggled(on: Boolean) {
+        if (on) {
+            if (!TelecomAccount.register(this)) {
+                ignoreSwitch = true
+                swTelecom.isChecked = false
+                ignoreSwitch = false
+                prefs.edit().putBoolean("telecom", false).apply()
+                Toast.makeText(this, "এই ফোন অ্যাকাউন্ট রেজিস্টার করতে দিচ্ছে না", Toast.LENGTH_LONG).show()
+                updateTelecomUi()
+                return
+            }
+        } else {
+            TelecomAccount.unregister(this)
+        }
+        prefs.edit().putBoolean("telecom", on).apply()
+        updateTelecomUi()
+    }
+
+    private fun updateTelecomUi() {
+        val on = swTelecom.isChecked
+        tvTelecomStatus.visibility = if (on) View.VISIBLE else View.GONE
+        btnTelecomSettings.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) {
+            tvTelecomStatus.text =
+                if (TelecomAccount.isEnabled(this)) "✅ ডায়ালারের অ্যাকাউন্ট তালিকায় চালু আছে"
+                else "⚠️ রেজিস্টার হয়েছে, কিন্তু সিস্টেম সেটিংসে (কলিং অ্যাকাউন্ট) এটা চালু করতে হবে"
+        }
     }
 
     private fun requestPerms() {

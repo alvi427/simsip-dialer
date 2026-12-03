@@ -6,10 +6,12 @@ import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.VideoProfile
 import android.view.View
-import android.widget.Toast
 
-/** সিম কলের ফুল স্ক্রিন ইন্টারফেস (অ্যাপ ডিফল্ট ডায়ালার হলে)। */
+/** সিস্টেম টেলিকমের মাধ্যমে আসা কলের ফুল স্ক্রিন ইন্টারফেস (অ্যাপ ডিফল্ট ডায়ালার হলে)। */
 class CallActivity : BaseCallActivity() {
+
+    private fun isSipCall(call: Call?): Boolean =
+        call?.details?.accountHandle?.componentName?.className == SipConnectionService::class.java.name
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,16 +33,12 @@ class CallActivity : BaseCallActivity() {
                 if (spk) AudioBoost.off(this) else AudioBoost.on(this)
             }
         }
+        // রেকর্ড শুধু SIP কলে। সিম কলে বাটন লুকানো থাকে।
         ctlRecord.setOnClickListener {
-            if (RecorderUtil.isMicRecording()) {
-                RecorderUtil.stopMic(this)
-                Toast.makeText(this, "রেকর্ডিং সেভ হয়েছে (Music/CallRecordings)", Toast.LENGTH_SHORT).show()
-            } else if (RecorderUtil.startMic(this)) {
-                Toast.makeText(this, "রেকর্ডিং চালু। অন্য পাশের আওয়াজের জন্য স্পিকার চালু রাখুন", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(this, "রেকর্ডিং চালু করা যায়নি", Toast.LENGTH_SHORT).show()
+            if (isSipCall(CallHolder.current())) {
+                SipManager.toggleRecord()
+                render()
             }
-            render()
         }
         ctlHold.setOnClickListener {
             CallHolder.current()?.let { if (it.state == Call.STATE_HOLDING) it.unhold() else it.hold() }
@@ -70,7 +68,6 @@ class CallActivity : BaseCallActivity() {
     override fun render() {
         val call = CallHolder.current()
         if (call == null) {
-            if (RecorderUtil.isMicRecording()) RecorderUtil.stopMic(this)
             finish()
             return
         }
@@ -97,7 +94,9 @@ class CallActivity : BaseCallActivity() {
         ctlMute.setEmoji(if (muted) "🔇" else "🎤")
         ctlMute.setOn(muted)
         ctlSpeaker.setOn(cs?.route == CallAudioState.ROUTE_SPEAKER)
-        ctlRecord.setOn(RecorderUtil.isMicRecording())
+        val sip = isSipCall(call)
+        ctlRecord.visibility = if (sip) View.VISIBLE else View.INVISIBLE
+        if (sip) ctlRecord.setOn(SipManager.isRecording())
         ctlHold.setOn(call.state == Call.STATE_HOLDING)
         updateKeypadState()
     }

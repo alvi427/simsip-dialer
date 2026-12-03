@@ -64,10 +64,11 @@ object RecentLoader {
                 }
                 ctx.contentResolver.query(
                     CallLog.Calls.CONTENT_URI,
-                    arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.TYPE),
+                    arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.TYPE, CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME),
                     args, null
                 )?.use { c ->
                     while (c.moveToNext()) {
+                        if (c.getString(4)?.endsWith("SipConnectionService") == true) continue
                         out.add(Recent(c.getString(0) ?: "", c.getLong(1), c.getLong(2), c.getInt(3), "SIM"))
                     }
                 }

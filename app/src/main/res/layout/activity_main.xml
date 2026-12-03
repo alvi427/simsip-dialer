@@ -139,6 +139,27 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="সেভ করুন" />
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/swTelecom"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="ডায়ালারের কল-অ্যাকাউন্ট তালিকায় SIP দেখান"
+                        android:textColor="#FFFFFF" />
+                    <TextView
+                        android:id="@+id/tvTelecomStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="4dp"
+                        android:textColor="#DDDDDD"
+                        android:textSize="14sp"
+                        android:visibility="gone" />
+                    <Button
+                        android:id="@+id/btnTelecomSettings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="সিস্টেম সেটিংসে চালু করুন"
+                        android:visibility="gone" />
                     <Button
                         android:id="@+id/btnRole"
                         android:layout_width="match_parent"

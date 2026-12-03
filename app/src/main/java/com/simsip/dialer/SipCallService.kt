@@ -46,7 +46,11 @@ class SipCallService : Service() {
         const val ACTION_HANGUP = "com.simsip.dialer.HANGUP"
 
         fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, SipCallService::class.java))
+            try {
+                ctx.startForegroundService(Intent(ctx, SipCallService::class.java))
+            } catch (e: Exception) {
+                // ব্যাকগ্রাউন্ড থেকে শুরু করতে না দিলে সার্ভিস ছাড়াই চলবে
+            }
         }
 
         fun stop(ctx: Context) {

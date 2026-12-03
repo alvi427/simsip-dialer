@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.telecom.Connection
+import android.telecom.DisconnectCause
 import org.linphone.core.Account
 import org.linphone.core.AudioDevice
 import org.linphone.core.Call
@@ -40,6 +42,7 @@ object SipManager {
     var connectedAt = 0L
         private set
     var onStatus: ((String) -> Unit)? = null
+    var telecomConn: SipConnection? = null
 
     private val stopRunnable = Runnable {
         core?.let {
@@ -73,16 +76,19 @@ object SipManager {
                 Call.State.Connected, Call.State.StreamsRunning -> {
                     markLoggedIn()
                     if (connectedAt == 0L) connectedAt = SystemClock.elapsedRealtime()
+                    telecomConn?.let { if (it.state == Connection.STATE_DIALING) it.setActive() }
                     post("কথা চলছে")
                 }
                 Call.State.Pausing, Call.State.Paused -> post("হোল্ডে")
                 Call.State.Resuming -> post("কথা চলছে")
                 Call.State.Error -> {
                     post("কল ব্যর্থ: $message")
+                    endTelecom(DisconnectCause.ERROR)
                     shutdown()
                 }
                 Call.State.End -> {
                     post("কল শেষ")
+                    endTelecom(DisconnectCause.REMOTE)
                     shutdown()
                 }
                 Call.State.Released -> shutdown()
@@ -233,6 +239,25 @@ object SipManager {
         theCall()?.sendDtmf(ch)
     }
 
+    fun setHold(h: Boolean) {
+        if (h != isHeld()) toggleHold()
+    }
+
+    fun setMuted(m: Boolean) {
+        val c = core ?: return
+        if (c.isMicEnabled == m) c.isMicEnabled = !m
+    }
+
+    fun setSpeaker(on: Boolean) {
+        if (on != isSpeaker()) toggleSpeaker()
+    }
+
+    private fun endTelecom(code: Int) {
+        val t = telecomConn
+        telecomConn = null
+        t?.finish(code)
+    }
+
     private fun refreshUi() {
         main.post { onStatus?.invoke(lastStatus) }
         main.postDelayed({ onStatus?.invoke(lastStatus) }, 250)
@@ -242,6 +267,7 @@ object SipManager {
         isActive = false
         pendingNumber = null
         recording = false
+        endTelecom(DisconnectCause.LOCAL)
         fallback?.let { main.removeCallbacks(it) }
         val ctx = appCtx
         if (ctx != null) {
