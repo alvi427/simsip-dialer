@@ -18,6 +18,23 @@ class SipConnectionService : ConnectionService() {
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest?
     ): Connection {
+        return try {
+            create(request)
+        } catch (e: Throwable) {
+            // কোনো কারণে ব্যর্থ হলে অ্যাপ ক্র্যাশ না করে কলটা ব্যর্থ দেখাবে
+            SipManager.telecomConn = null
+            try {
+                SipManager.hangup()
+            } catch (e2: Throwable) {
+                // ignore
+            }
+            Connection.createFailedConnection(
+                DisconnectCause(DisconnectCause.ERROR, "SIP কল শুরু করা যায়নি")
+            )
+        }
+    }
+
+    private fun create(request: ConnectionRequest?): Connection {
         val addr = request?.address
         val num = CallActions.clean(addr?.schemeSpecificPart ?: "")
         if (num.isEmpty()) {

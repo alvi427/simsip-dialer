@@ -93,7 +93,7 @@ class DialerActivity : AppCompatActivity() {
             return
         }
         val tm = getSystemService(TelecomManager::class.java)
-        sims = try { tm.callCapablePhoneAccounts } catch (e: SecurityException) { emptyList() }
+        sims = CallActions.simAccounts(this)
         val labels = sims.mapIndexed { i, h ->
             val l = try { tm.getPhoneAccount(h)?.label?.toString() } catch (e: SecurityException) { null }
             "সিম ${i + 1}" + if (l.isNullOrBlank()) "" else " ($l)"

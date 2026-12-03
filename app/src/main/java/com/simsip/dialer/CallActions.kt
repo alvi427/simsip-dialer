@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import org.linphone.core.TransportType
 
 object CallActions {
@@ -17,6 +18,47 @@ object CallActions {
 
     private fun has(ctx: Context, p: String) =
         ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    /** সিমের কল-অ্যাকাউন্টগুলো (আমাদের SIP টেলিকম অ্যাকাউন্ট বাদে)। */
+    fun simAccounts(act: Activity): List<PhoneAccountHandle> = try {
+        act.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts
+            .filter { it.componentName.className != SipConnectionService::class.java.name }
+    } catch (e: SecurityException) {
+        emptyList()
+    }
+
+    private fun simLabels(act: Activity, sims: List<PhoneAccountHandle>): List<String> {
+        val tm = act.getSystemService(TelecomManager::class.java)
+        return sims.mapIndexed { i, h ->
+            val l = try { tm.getPhoneAccount(h)?.label?.toString() } catch (e: SecurityException) { null }
+            "📶 সিম ${i + 1}" + if (l.isNullOrBlank()) "" else " ($l)"
+        }
+    }
+
+    /** রিসেন্ট কল থেকে কল দিতে: সিম ১, সিম ২ বা SIP বেছে নেওয়ার ডায়ালগ। */
+    fun chooseAndCall(act: Activity, num: String) {
+        val sims = simAccounts(act)
+        val items = (simLabels(act, sims) + "🌐 SIP কল").toTypedArray()
+        AlertDialog.Builder(act)
+            .setTitle("$num\nকোন মাধ্যমে কল করবেন?")
+            .setItems(items) { _, which ->
+                if (which < sims.size) callSim(act, num, sims[which]) else callSip(act, num)
+            }
+            .show()
+    }
+
+    /** শুধু সিম বাছাই। একটা সিম হলে সরাসরি কল। */
+    fun callSimPick(act: Activity, num: String) {
+        val sims = simAccounts(act)
+        if (sims.size <= 1) {
+            callSim(act, num, sims.firstOrNull())
+            return
+        }
+        AlertDialog.Builder(act)
+            .setTitle("কোন সিম দিয়ে কল করবেন?")
+            .setItems(simLabels(act, sims).toTypedArray()) { _, which -> callSim(act, num, sims[which]) }
+            .show()
+    }
 
     fun callSim(act: Activity, num: String, sim: PhoneAccountHandle?) {
         if (!has(act, Manifest.permission.CALL_PHONE)) {
@@ -44,9 +86,18 @@ object CallActions {
             2 -> TransportType.Tls
             else -> TransportType.Udp
         }
-        SipCallService.start(ctx)
-        SipManager.call(ctx.applicationContext, server, port, transport, user, pass, num)
-        return true
+        return try {
+            SipCallService.start(ctx)
+            SipManager.call(ctx.applicationContext, server, port, transport, user, pass, num)
+            true
+        } catch (e: Throwable) {
+            try {
+                SipManager.hangup()
+            } catch (e2: Throwable) {
+                // ignore
+            }
+            false
+        }
     }
 
     fun callSip(act: Activity, num: String) {

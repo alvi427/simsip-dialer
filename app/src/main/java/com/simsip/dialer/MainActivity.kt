@@ -21,6 +21,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 
@@ -43,6 +44,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvTelecomStatus: TextView
     private lateinit var btnTelecomSettings: Button
     private var ignoreSwitch = false
+    private lateinit var boxSearch: View
+    private lateinit var boxSelect: View
+    private lateinit var tvSelCount: TextView
+    private var selectMode = false
+    private val selectedKeys = HashSet<String>()
     private val all = mutableListOf<Recent>()
     private val shown = mutableListOf<Recent>()
     private lateinit var adapter: RecentAdapter
@@ -76,13 +82,20 @@ class MainActivity : AppCompatActivity() {
         spTransport = findViewById(R.id.spTransport)
         btnRole = findViewById(R.id.btnRole)
 
-        adapter = RecentAdapter(this, shown) { redial(it) }
+        adapter = RecentAdapter(
+            this, shown, { redial(it) }, { selectMode },
+            { selectedKeys.contains(numberKey(it.number)) }, { toggleSel(it) }
+        )
         lvRecent.adapter = adapter
         lvRecent.emptyView = findViewById(R.id.tvEmpty)
         lvRecent.setOnItemClickListener { _, _, pos, _ ->
-            startActivity(
-                Intent(this, CallDetailsActivity::class.java).putExtra("number", shown[pos].number)
-            )
+            val r = shown[pos]
+            if (selectMode) toggleSel(r)
+            else startActivity(Intent(this, CallDetailsActivity::class.java).putExtra("number", r.number))
+        }
+        lvRecent.setOnItemLongClickListener { _, _, pos, _ ->
+            if (!selectMode) enterSelect(shown[pos]) else toggleSel(shown[pos])
+            true
         }
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
@@ -110,6 +123,13 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, DeveloperActivity::class.java))
         }
         btnRole.setOnClickListener { requestDialerRole() }
+
+        boxSearch = findViewById(R.id.boxSearch)
+        boxSelect = findViewById(R.id.boxSelect)
+        tvSelCount = findViewById(R.id.tvSelCount)
+        findViewById<View>(R.id.btnSelAll).setOnClickListener { selectAll() }
+        findViewById<View>(R.id.btnSelDelete).setOnClickListener { deleteSelected() }
+        findViewById<View>(R.id.btnSelCancel).setOnClickListener { exitSelect() }
 
         swTelecom = findViewById(R.id.swTelecom)
         tvTelecomStatus = findViewById(R.id.tvTelecomStatus)
@@ -177,7 +197,65 @@ class MainActivity : AppCompatActivity() {
     private fun redial(r: Recent) {
         val num = CallActions.clean(r.number)
         if (num.isEmpty()) return
-        if (r.via == "SIP") CallActions.callSip(this, num) else CallActions.callSim(this, num, null)
+        CallActions.chooseAndCall(this, num)
+    }
+
+    // ---- নম্বর বেছে মোছা ----
+    private fun enterSelect(r: Recent) {
+        selectMode = true
+        selectedKeys.add(numberKey(r.number))
+        updateSelUi()
+    }
+
+    private fun toggleSel(r: Recent) {
+        val k = numberKey(r.number)
+        if (!selectedKeys.add(k)) selectedKeys.remove(k)
+        if (selectedKeys.isEmpty()) exitSelect() else updateSelUi()
+    }
+
+    private fun selectAll() {
+        shown.forEach { selectedKeys.add(numberKey(it.number)) }
+        updateSelUi()
+    }
+
+    private fun exitSelect() {
+        selectMode = false
+        selectedKeys.clear()
+        updateSelUi()
+    }
+
+    private fun updateSelUi() {
+        boxSelect.visibility = if (selectMode) View.VISIBLE else View.GONE
+        boxSearch.visibility = if (selectMode) View.GONE else View.VISIBLE
+        tvSelCount.text = "${selectedKeys.size}টি নম্বর নির্বাচিত"
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun deleteSelected() {
+        val victims = all.filter { selectedKeys.contains(numberKey(it.number)) }
+        if (victims.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle("${selectedKeys.size}টি নম্বরের ${victims.size}টি কল মুছবেন?")
+            .setPositiveButton("মুছুন") { _, _ ->
+                val res = RecentStore.delete(this, victims)
+                if (res.needsPermission) {
+                    requestPermissions(arrayOf(Manifest.permission.WRITE_CALL_LOG), 0)
+                    Toast.makeText(
+                        this, "সিম কল মুছতে কল লগের অনুমতি দিন, তারপর আবার চেষ্টা করুন", Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(this, "${res.deleted}টি কল মুছেছে", Toast.LENGTH_SHORT).show()
+                }
+                exitSelect()
+                loadRecents()
+            }
+            .setNegativeButton("না", null)
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (selectMode) exitSelect() else super.onBackPressed()
     }
 
     private fun saveSip() {
@@ -234,7 +312,8 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.READ_CONTACTS,
-            Manifest.permission.READ_CALL_LOG
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.WRITE_CALL_LOG
         )
         if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
         val need = list.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }

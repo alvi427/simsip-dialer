@@ -1,5 +1,6 @@
 package com.simsip.dialer
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -13,14 +14,19 @@ import android.widget.BaseAdapter
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** একটা নম্বরের কল হিস্ট্রি, সময়কাল, বিস্তারিত তথ্য, আর নম্বর কপি। */
+/** একটা নম্বরের কল হিস্ট্রি, সময়কাল, বিস্তারিত তথ্য, নম্বর কপি, আর কল মোছা। */
 class CallDetailsActivity : AppCompatActivity() {
     private var number = ""
+    private val items = mutableListOf<Recent>()
+    private lateinit var adapter: HistoryAdapter
+    private lateinit var header: View
+    private var contactName: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,10 +34,13 @@ class CallDetailsActivity : AppCompatActivity() {
         number = intent.getStringExtra("number") ?: ""
 
         val lv = findViewById<ListView>(R.id.lvHistory)
-        val header = layoutInflater.inflate(R.layout.header_call_details, lv, false)
+        header = layoutInflater.inflate(R.layout.header_call_details, lv, false)
         lv.addHeaderView(header, null, false)
+        adapter = HistoryAdapter()
+        lv.adapter = adapter
 
         val info = ContactUtil.lookup(this, number)
+        contactName = info.name
         val tvNumber = header.findViewById<TextView>(R.id.tvNumber)
         header.findViewById<TextView>(R.id.tvName).text =
             info.name ?: number.ifEmpty { "অজানা নম্বর" }
@@ -40,15 +49,9 @@ class CallDetailsActivity : AppCompatActivity() {
         val iv = header.findViewById<android.widget.ImageView>(R.id.ivAvatar)
         if (info.photo != null) iv.setImageURI(info.photo) else iv.setImageResource(R.drawable.ic_avatar)
 
-        val items = RecentLoader.load(this).filter { key(it.number) == key(number) }
-        header.findViewById<View>(R.id.tvEmptyHistory).visibility =
-            if (items.isEmpty()) View.VISIBLE else View.GONE
-        header.findViewById<TextView>(R.id.tvInfo).text = buildInfo(items, info.name)
-        lv.adapter = HistoryAdapter(items)
-
         val clean = CallActions.clean(number)
         header.findViewById<CtlButton>(R.id.ctlCallSim).setOnClickListener {
-            if (clean.isNotEmpty()) CallActions.callSim(this, clean, null)
+            if (clean.isNotEmpty()) CallActions.callSimPick(this, clean)
         }
         header.findViewById<CtlButton>(R.id.ctlCallSip).setOnClickListener {
             if (clean.isNotEmpty()) CallActions.callSip(this, clean)
@@ -58,11 +61,46 @@ class CallDetailsActivity : AppCompatActivity() {
             startActivity(Intent(this, DialerActivity::class.java).putExtra("number", number))
         }
         tvNumber.setOnLongClickListener { copyNumber(); true }
+        header.findViewById<View>(R.id.btnDeleteAll).setOnClickListener {
+            if (items.isNotEmpty()) confirmDelete(items.toList(), "এই নম্বরের সব ${items.size}টি কল মুছবেন?")
+        }
+        lv.setOnItemLongClickListener { _, _, pos, _ ->
+            val idx = pos - lv.headerViewsCount
+            if (idx in items.indices) confirmDelete(listOf(items[idx]), "এই কলটা মুছবেন?")
+            true
+        }
+        reload()
     }
 
-    private fun key(n: String): String {
-        val d = n.filter { it.isDigit() }
-        return if (d.length > 10) d.takeLast(10) else d
+    private fun reload() {
+        val k = numberKey(number)
+        items.clear()
+        items.addAll(RecentLoader.load(this).filter { numberKey(it.number) == k })
+        header.findViewById<View>(R.id.tvEmptyHistory).visibility =
+            if (items.isEmpty()) View.VISIBLE else View.GONE
+        header.findViewById<View>(R.id.btnDeleteAll).visibility =
+            if (items.isEmpty()) View.GONE else View.VISIBLE
+        header.findViewById<TextView>(R.id.tvInfo).text = buildInfo(items, contactName)
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun confirmDelete(victims: List<Recent>, title: String) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setPositiveButton("মুছুন") { _, _ ->
+                val res = RecentStore.delete(this, victims)
+                if (res.needsPermission) {
+                    requestPermissions(arrayOf(Manifest.permission.WRITE_CALL_LOG), 0)
+                    Toast.makeText(
+                        this, "সিম কল মুছতে কল লগের অনুমতি দিন, তারপর আবার চেষ্টা করুন", Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(this, "${res.deleted}টি কল মুছেছে", Toast.LENGTH_SHORT).show()
+                }
+                reload()
+            }
+            .setNegativeButton("না", null)
+            .show()
     }
 
     private fun copyNumber() {
@@ -104,10 +142,11 @@ class CallDetailsActivity : AppCompatActivity() {
             append(if (totalSec > 0) fmtDuration(totalSec * 1000) else "—").append('\n')
             append("শেষ কল: ").append(fmtDate(last.date)).append('\n')
             append("প্রথম কল: ").append(fmtDate(first.date))
+            append("\n\n(একটা কল মুছতে সেটা চেপে ধরুন)")
         }
     }
 
-    private inner class HistoryAdapter(private val items: List<Recent>) : BaseAdapter() {
+    private inner class HistoryAdapter : BaseAdapter() {
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
         override fun getItemId(position: Int) = position.toLong()

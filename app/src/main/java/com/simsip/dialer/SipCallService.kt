@@ -37,7 +37,13 @@ class SipCallService : Service() {
             .addAction(Notification.Action.Builder(null, "কেটে দিন", hang).build())
             .setOngoing(true)
             .build()
-        startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        try {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } catch (e: Exception) {
+            // অ্যাপ ব্যাকগ্রাউন্ডে থাকলে (যেমন গুগল ডায়ালার থেকে কল) সিস্টেম এটা আটকায়।
+            // আগে এখানেই অ্যাপ ক্র্যাশ করত। এখন সার্ভিস ছাড়াই কল চলবে।
+            stopSelf()
+        }
         return START_NOT_STICKY
     }
 

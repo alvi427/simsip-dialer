@@ -78,6 +78,13 @@
         android:textColor="#EEEEEE"
         android:textSize="15sp" />
 
+    <Button
+        android:id="@+id/btnDeleteAll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="🗑 এই নম্বরের সব কল মুছুন" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
