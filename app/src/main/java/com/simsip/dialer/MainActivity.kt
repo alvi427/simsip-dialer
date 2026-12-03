@@ -1,0 +1,198 @@
+package com.simsip.dialer
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+
+/** হোম: রিসেন্ট কলস আর সেটিংস। ডায়াল করতে নিচের লাল বাটন। */
+class MainActivity : AppCompatActivity() {
+    private lateinit var prefs: SharedPreferences
+    private lateinit var etSearch: EditText
+    private lateinit var lvRecent: ListView
+    private lateinit var panelRecent: View
+    private lateinit var panelSettings: View
+    private lateinit var tabRecent: TextView
+    private lateinit var tabSettings: TextView
+    private lateinit var etServer: EditText
+    private lateinit var etPort: EditText
+    private lateinit var etUser: EditText
+    private lateinit var etPass: EditText
+    private lateinit var spTransport: Spinner
+    private lateinit var btnRole: Button
+    private val all = mutableListOf<Recent>()
+    private val shown = mutableListOf<Recent>()
+    private lateinit var adapter: RecentAdapter
+
+    private val permLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            loadRecents()
+        }
+    private val roleLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { updateRoleButton() }
+    private val contactsLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            r.data?.getStringExtra("number")?.let { openDialer(it) }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        prefs = getSharedPreferences("sip", Context.MODE_PRIVATE)
+
+        etSearch = findViewById(R.id.etSearch)
+        lvRecent = findViewById(R.id.lvRecent)
+        panelRecent = findViewById(R.id.panelRecent)
+        panelSettings = findViewById(R.id.panelSettings)
+        tabRecent = findViewById(R.id.tabRecent)
+        tabSettings = findViewById(R.id.tabSettings)
+        etServer = findViewById(R.id.etServer)
+        etPort = findViewById(R.id.etPort)
+        etUser = findViewById(R.id.etUser)
+        etPass = findViewById(R.id.etPass)
+        spTransport = findViewById(R.id.spTransport)
+        btnRole = findViewById(R.id.btnRole)
+
+        adapter = RecentAdapter(this, shown) { redial(it) }
+        lvRecent.adapter = adapter
+        lvRecent.emptyView = findViewById(R.id.tvEmpty)
+        lvRecent.setOnItemClickListener { _, _, pos, _ -> openDialer(shown[pos].number) }
+        etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) = applyFilter()
+        })
+
+        spTransport.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, listOf("UDP", "TCP", "TLS")
+        )
+        etServer.setText(prefs.getString("server", "103.170.231.10"))
+        etPort.setText(prefs.getString("port", "5060"))
+        spTransport.setSelection(prefs.getInt("transport", 0))
+        etUser.setText(prefs.getString("user", ""))
+        etPass.setText(prefs.getString("pass", ""))
+
+        tabRecent.setOnClickListener { selectTab(false) }
+        tabSettings.setOnClickListener { selectTab(true) }
+        findViewById<View>(R.id.fabDial).setOnClickListener { openDialer(null) }
+        findViewById<Button>(R.id.btnContacts).setOnClickListener {
+            contactsLauncher.launch(Intent(this, ContactsActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnSaveSip).setOnClickListener { saveSip() }
+        findViewById<Button>(R.id.btnDev).setOnClickListener {
+            startActivity(Intent(this, DeveloperActivity::class.java))
+        }
+        btnRole.setOnClickListener { requestDialerRole() }
+
+        selectTab(false)
+        requestPerms()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateRoleButton()
+        loadRecents()
+    }
+
+    private fun selectTab(settings: Boolean) {
+        panelRecent.visibility = if (settings) View.GONE else View.VISIBLE
+        panelSettings.visibility = if (settings) View.VISIBLE else View.GONE
+        tabRecent.setBackgroundResource(if (settings) 0 else R.drawable.tab_selected)
+        tabSettings.setBackgroundResource(if (settings) R.drawable.tab_selected else 0)
+        tabRecent.setTextColor(if (settings) Color.GRAY else Color.WHITE)
+        tabSettings.setTextColor(if (settings) Color.WHITE else Color.GRAY)
+    }
+
+    private fun loadRecents() {
+        ContactUtil.clearCache()
+        all.clear()
+        all.addAll(RecentLoader.load(this))
+        applyFilter()
+    }
+
+    private fun applyFilter() {
+        val q = etSearch.text.toString().trim().lowercase()
+        shown.clear()
+        shown.addAll(
+            if (q.isEmpty()) all
+            else all.filter { r ->
+                r.number.contains(q) ||
+                    ContactUtil.lookup(this, r.number).name?.lowercase()?.contains(q) == true
+            }
+        )
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun openDialer(number: String?) {
+        val i = Intent(this, DialerActivity::class.java)
+        if (!number.isNullOrEmpty()) i.putExtra("number", number)
+        startActivity(i)
+    }
+
+    private fun redial(r: Recent) {
+        val num = CallActions.clean(r.number)
+        if (num.isEmpty()) return
+        if (r.via == "SIP") CallActions.callSip(this, num) else CallActions.callSim(this, num, null)
+    }
+
+    private fun saveSip() {
+        val server = etServer.text.toString().trim()
+        val port = etPort.text.toString().toIntOrNull() ?: 5060
+        val user = etUser.text.toString().trim()
+        if (server.isEmpty() || user.isEmpty()) {
+            Toast.makeText(this, "সার্ভার আর ইউজারনেম দিন", Toast.LENGTH_SHORT).show()
+            return
+        }
+        prefs.edit()
+            .putString("server", server)
+            .putString("port", port.toString())
+            .putInt("transport", spTransport.selectedItemPosition)
+            .putString("user", user)
+            .putString("pass", etPass.text.toString())
+            .apply()
+        Toast.makeText(this, "SIP অ্যাকাউন্ট সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun requestPerms() {
+        val list = mutableListOf(
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.READ_CALL_LOG
+        )
+        if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
+        val need = list.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
+    }
+
+    private fun updateRoleButton() {
+        val rm = getSystemService(RoleManager::class.java)
+        val show = rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER)
+        btnRole.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    private fun requestDialerRole() {
+        val rm = getSystemService(RoleManager::class.java)
+        if (rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER)) {
+            roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER))
+        }
+    }
+}

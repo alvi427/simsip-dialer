@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="CtlButton">
+        <attr name="ctlEmoji" format="string" />
+        <attr name="ctlLabel" format="string" />
+    </declare-styleable>
+</resources>
