@@ -2,6 +2,9 @@ package com.simsip.dialer
 
 import android.Manifest
 import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -9,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.telecom.TelecomManager
 import android.text.Editable
 import android.text.TextWatcher
@@ -122,6 +126,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnDev).setOnClickListener {
             startActivity(Intent(this, DeveloperActivity::class.java))
         }
+        findViewById<Button>(R.id.btnCrash).setOnClickListener { showCrashReport() }
         btnRole.setOnClickListener { requestDialerRole() }
 
         boxSearch = findViewById(R.id.boxSearch)
@@ -256,6 +261,44 @@ class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (selectMode) exitSelect() else super.onBackPressed()
+    }
+
+    private fun showCrashReport() {
+        val rep = CrashLog.read(this)
+        if (rep == null) {
+            Toast.makeText(this, "কোনো ক্র্যাশ রিপোর্ট নেই", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("সর্বশেষ ক্র্যাশ")
+            .setMessage(rep.take(1500))
+            .setPositiveButton("ডাউনলোডে সেভ") { _, _ -> saveCrashToDownloads(rep) }
+            .setNegativeButton("কপি") { _, _ ->
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("crash", rep))
+                Toast.makeText(this, "কপি হয়েছে", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("মুছুন") { _, _ -> CrashLog.clear(this) }
+            .show()
+    }
+
+    private fun saveCrashToDownloads(text: String) {
+        try {
+            val v = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "crash_report_${System.currentTimeMillis()}.txt")
+                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Download")
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)
+            if (uri == null) {
+                Toast.makeText(this, "সেভ করা যায়নি", Toast.LENGTH_SHORT).show()
+                return
+            }
+            contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+            Toast.makeText(this, "Download ফোল্ডারে সেভ হয়েছে", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "সেভ করা যায়নি", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun saveSip() {
