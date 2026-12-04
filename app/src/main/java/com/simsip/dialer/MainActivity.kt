@@ -43,7 +43,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etUser: EditText
     private lateinit var etPass: EditText
     private lateinit var spTransport: Spinner
-    private lateinit var btnRole: Button
     private lateinit var swTelecom: SwitchCompat
     private lateinit var tvTelecomStatus: TextView
     private lateinit var btnTelecomSettings: Button
@@ -62,7 +61,7 @@ class MainActivity : AppCompatActivity() {
             loadRecents()
         }
     private val roleLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { updateRoleButton() }
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     private val contactsLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
             r.data?.getStringExtra("number")?.let { openDialer(it) }
@@ -84,7 +83,6 @@ class MainActivity : AppCompatActivity() {
         etUser = findViewById(R.id.etUser)
         etPass = findViewById(R.id.etPass)
         spTransport = findViewById(R.id.spTransport)
-        btnRole = findViewById(R.id.btnRole)
 
         adapter = RecentAdapter(
             this, shown, { redial(it) }, { selectMode },
@@ -126,11 +124,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnDev).setOnClickListener {
             startActivity(Intent(this, DeveloperActivity::class.java))
         }
-        findViewById<Button>(R.id.btnCrash).setOnClickListener { showCrashReport() }
-        findViewById<Button>(R.id.btnBattery).setOnClickListener { askBatteryExemption() }
-        findViewById<Button>(R.id.btnOverlay).setOnClickListener { askOverlay() }
-        findViewById<Button>(R.id.btnOverlay).setOnClickListener { askOverlayPermission() }
-        btnRole.setOnClickListener { requestDialerRole() }
+        findViewById<Button>(R.id.btnAdvanced).setOnClickListener { showAdvanced() }
 
         boxSearch = findViewById(R.id.boxSearch)
         boxSelect = findViewById(R.id.boxSelect)
@@ -162,7 +156,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        updateRoleButton()
         updateTelecomUi()
         loadRecents()
     }
@@ -266,21 +259,31 @@ class MainActivity : AppCompatActivity() {
         if (selectMode) exitSelect() else super.onBackPressed()
     }
 
-    private fun askOverlayPermission() {
-        if (android.provider.Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "অনুমতি ইতিমধ্যে দেওয়া আছে", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            startActivity(
-                Intent(
-                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    android.net.Uri.parse("package:$packageName")
-                )
-            )
-        } catch (e: Exception) {
-            Toast.makeText(this, "সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show()
-        }
+    /** কম ব্যবহৃত অপশনগুলো এক জায়গায়, বর্তমান অবস্থাসহ। */
+    private fun showAdvanced() {
+        val rm = getSystemService(RoleManager::class.java)
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        val isDialer = rm.isRoleAvailable(RoleManager.ROLE_DIALER) && rm.isRoleHeld(RoleManager.ROLE_DIALER)
+        val items = arrayOf(
+            if (isDialer) "✅ ডিফল্ট ডায়ালার: চালু" else "⚠️ ডিফল্ট ডায়ালার সেট করুন",
+            if (pm.isIgnoringBatteryOptimizations(packageName)) "✅ ব্যাটারি বিধিনিষেধ: তোলা আছে"
+            else "⚠️ ব্যাটারি বিধিনিষেধ তুলুন (কলের অডিওর জন্য)",
+            if (android.provider.Settings.canDrawOverlays(this)) "✅ অন্য অ্যাপের উপর দেখানো: চালু"
+            else "⚠️ অন্য অ্যাপের উপর দেখানোর অনুমতি (কলের মাইকের জন্য)",
+            "🛠 ক্র্যাশ ও ডায়াগনস্টিক"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("উন্নত সেটিংস")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> requestDialerRole()
+                    1 -> askBatteryExemption()
+                    2 -> askOverlay()
+                    3 -> showCrashReport()
+                }
+            }
+            .setNegativeButton("বন্ধ করুন", null)
+            .show()
     }
 
     private fun askOverlay() {
@@ -424,15 +427,13 @@ class MainActivity : AppCompatActivity() {
         if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
     }
 
-    private fun updateRoleButton() {
-        val rm = getSystemService(RoleManager::class.java)
-        val show = rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER)
-        btnRole.visibility = if (show) View.VISIBLE else View.GONE
-    }
-
     private fun requestDialerRole() {
         val rm = getSystemService(RoleManager::class.java)
-        if (rm.isRoleAvailable(RoleManager.ROLE_DIALER) && !rm.isRoleHeld(RoleManager.ROLE_DIALER)) {
+        if (!rm.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+            Toast.makeText(this, "এই ফোনে ডিফল্ট ডায়ালার সেট করা যায় না", Toast.LENGTH_SHORT).show()
+        } else if (rm.isRoleHeld(RoleManager.ROLE_DIALER)) {
+            Toast.makeText(this, "এই অ্যাপ ইতিমধ্যে ডিফল্ট ডায়ালার", Toast.LENGTH_SHORT).show()
+        } else {
             roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER))
         }
     }
