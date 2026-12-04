@@ -45,5 +45,16 @@ object CrashLog {
 
     fun clear(ctx: Context) {
         file(ctx).delete()
+        ctx.getSharedPreferences("diag", Context.MODE_PRIVATE).edit().clear().apply()
     }
+
+    /** ছোট ডায়াগনস্টিক নোট (যেমন মাইক-সার্ভিস চালু হয়েছে কিনা)। */
+    fun note(ctx: Context, key: String, value: String) {
+        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        ctx.getSharedPreferences("diag", Context.MODE_PRIVATE).edit().putString(key, "$value ($ts)").apply()
+    }
+
+    fun diag(ctx: Context): String =
+        ctx.getSharedPreferences("diag", Context.MODE_PRIVATE).all.entries
+            .sortedBy { it.key }.joinToString("\n") { "${it.key}: ${it.value}" }
 }

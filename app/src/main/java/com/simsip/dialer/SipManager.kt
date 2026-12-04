@@ -1,6 +1,8 @@
 package com.simsip.dialer
 
+import android.app.ActivityManager
 import android.content.Context
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -44,6 +46,51 @@ object SipManager {
     var onStatus: ((String) -> Unit)? = null
     var telecomConn: SipConnection? = null
 
+    // ---- ডায়াগনস্টিক: মাইকে আসলেই আওয়াজ ঢুকছে কিনা মাপে ----
+    private var micMax = -200f
+    private val micSampler: Runnable = object : Runnable {
+        override fun run() {
+            try {
+                val ctx = appCtx
+                val c = core
+                val call = theCall()
+                if (ctx != null && c != null && call != null && connectedAt > 0) {
+                    val v = call.recordVolume
+                    if (v > micMax) micMax = v
+                    val am = ctx.getSystemService(AudioManager::class.java)
+                    val mi = ActivityManager.RunningAppProcessInfo()
+                    ActivityManager.getMyMemoryState(mi)
+                    CrashLog.note(ctx, "mic_level_dB", "max=" + "%.1f".format(java.util.Locale.US, micMax) +
+                        " now=" + "%.1f".format(java.util.Locale.US, v))
+                    CrashLog.note(
+                        ctx, "audio_state",
+                        "mode=${am.mode} sysMicMute=${am.isMicrophoneMute} micEnabled=${c.isMicEnabled} " +
+                            "in=${c.inputAudioDevice?.type} out=${c.outputAudioDevice?.type} procImportance=${mi.importance}"
+                    )
+                }
+            } catch (e: Throwable) {
+                // ডায়াগনস্টিক ব্যর্থ হলে কল চলতে থাকবে
+            }
+            if (isActive) main.postDelayed(this, 1000)
+        }
+    }
+
+    /** অন্য ডায়ালার থেকে কলে টেলিকম অডিও মোড বদলালে Linphone-এর মাইক-স্ট্রিম নষ্ট হতে পারে; সাউন্ড ডিভাইস রিলোড করে ঠিক করার চেষ্টা। */
+    private val kick = Runnable {
+        try {
+            core?.reloadSoundDevices()
+            appCtx?.let { CrashLog.note(it, "audio_kick", "reloadSoundDevices চালানো হয়েছে") }
+        } catch (e: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun scheduleAudioKick() {
+        main.removeCallbacks(kick)
+        main.postDelayed(kick, 800)
+        main.postDelayed(kick, 2500)
+    }
+
     private val stopRunnable = Runnable {
         core?.let {
             it.removeListener(listener)
@@ -75,7 +122,12 @@ object SipManager {
                 Call.State.OutgoingRinging -> post("রিং হচ্ছে…")
                 Call.State.Connected, Call.State.StreamsRunning -> {
                     markLoggedIn()
-                    if (connectedAt == 0L) connectedAt = SystemClock.elapsedRealtime()
+                    if (connectedAt == 0L) {
+                        connectedAt = SystemClock.elapsedRealtime()
+                        micMax = -200f
+                        main.post(micSampler)
+                        if (telecomConn != null) scheduleAudioKick()
+                    }
                     telecomConn?.let { if (it.state == Connection.STATE_DIALING) it.setActive() }
                     post("কথা চলছে")
                 }
@@ -244,11 +296,13 @@ object SipManager {
     }
 
     fun setMuted(m: Boolean) {
+        appCtx?.let { CrashLog.note(it, "telecom_mute", m.toString()) }
         val c = core ?: return
         if (c.isMicEnabled == m) c.isMicEnabled = !m
     }
 
     fun setSpeaker(on: Boolean) {
+        appCtx?.let { CrashLog.note(it, "telecom_speaker", on.toString()) }
         if (on != isSpeaker()) toggleSpeaker()
     }
 
@@ -268,6 +322,8 @@ object SipManager {
         pendingNumber = null
         recording = false
         endTelecom(DisconnectCause.LOCAL)
+        main.removeCallbacks(kick)
+        main.removeCallbacks(micSampler)
         fallback?.let { main.removeCallbacks(it) }
         val ctx = appCtx
         if (ctx != null) {

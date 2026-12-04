@@ -37,11 +37,27 @@ class SipCallService : Service() {
             .addAction(Notification.Action.Builder(null, "কেটে দিন", hang).build())
             .setOngoing(true)
             .build()
-        try {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } catch (e: Exception) {
-            // অ্যাপ ব্যাকগ্রাউন্ডে থাকলে (যেমন গুগল ডায়ালার থেকে কল) সিস্টেম এটা আটকায়।
-            // আগে এখানেই অ্যাপ ক্র্যাশ করত। এখন সার্ভিস ছাড়াই কল চলবে।
+        // একসাথে মাইক+ফোনকল টাইপ, না হলে একটা একটা করে চেষ্টা। ব্যাকগ্রাউন্ডে সিস্টেম কিছু টাইপ আটকায়।
+        val types = listOf(
+            "microphone+phoneCall" to (ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL),
+            "phoneCall" to ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
+            "microphone" to ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        )
+        var started = false
+        val errors = StringBuilder()
+        for ((name, t) in types) {
+            try {
+                startForeground(1, n, t)
+                CrashLog.note(this, "fgs", "চালু: $name")
+                started = true
+                break
+            } catch (e: Exception) {
+                errors.append(name).append('=').append(e.javaClass.simpleName).append(' ')
+            }
+        }
+        if (!started) {
+            CrashLog.note(this, "fgs", "ব্যর্থ: $errors")
             stopSelf()
         }
         return START_NOT_STICKY

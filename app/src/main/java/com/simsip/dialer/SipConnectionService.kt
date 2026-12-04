@@ -47,6 +47,14 @@ class SipConnectionService : ConnectionService() {
         conn.setAddress(addr, TelecomManager.PRESENTATION_ALLOWED)
         conn.setDialing()
         SipManager.telecomConn = conn
+        try {
+            startActivity(
+                android.content.Intent(this, ForegroundBumpActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            )
+        } catch (e: Exception) {
+            // ব্যাকগ্রাউন্ড থেকে অ্যাক্টিভিটি খুলতে না দিলে নিচের সার্ভিস-চেষ্টাই ভরসা
+        }
         if (!CallActions.startSip(applicationContext, num)) {
             SipManager.telecomConn = null
             return Connection.createFailedConnection(

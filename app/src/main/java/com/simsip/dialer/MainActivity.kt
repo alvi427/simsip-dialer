@@ -127,6 +127,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, DeveloperActivity::class.java))
         }
         findViewById<Button>(R.id.btnCrash).setOnClickListener { showCrashReport() }
+        findViewById<Button>(R.id.btnBattery).setOnClickListener { askBatteryExemption() }
         btnRole.setOnClickListener { requestDialerRole() }
 
         boxSearch = findViewById(R.id.boxSearch)
@@ -263,14 +264,38 @@ class MainActivity : AppCompatActivity() {
         if (selectMode) exitSelect() else super.onBackPressed()
     }
 
-    private fun showCrashReport() {
-        val rep = CrashLog.read(this)
-        if (rep == null) {
-            Toast.makeText(this, "কোনো ক্র্যাশ রিপোর্ট নেই", Toast.LENGTH_SHORT).show()
+    private fun askBatteryExemption() {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) {
+            Toast.makeText(this, "ইতিমধ্যে চালু আছে", Toast.LENGTH_SHORT).show()
             return
         }
+        try {
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (e2: Exception) {
+                Toast.makeText(this, "সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showCrashReport() {
+        val diag = CrashLog.diag(this)
+        val crash = CrashLog.read(this)
+        if (diag.isEmpty() && crash == null) {
+            Toast.makeText(this, "কোনো ক্র্যাশ বা ডায়াগনস্টিক তথ্য নেই", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val rep = (if (diag.isNotEmpty()) "ডায়াগনস্টিক:\n$diag\n\n" else "") + (crash ?: "কোনো ক্র্যাশ নেই")
         AlertDialog.Builder(this)
-            .setTitle("সর্বশেষ ক্র্যাশ")
+            .setTitle("ক্র্যাশ ও ডায়াগনস্টিক")
             .setMessage(rep.take(1500))
             .setPositiveButton("ডাউনলোডে সেভ") { _, _ -> saveCrashToDownloads(rep) }
             .setNegativeButton("কপি") { _, _ ->
