@@ -128,6 +128,8 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnCrash).setOnClickListener { showCrashReport() }
         findViewById<Button>(R.id.btnBattery).setOnClickListener { askBatteryExemption() }
+        findViewById<Button>(R.id.btnOverlay).setOnClickListener { askOverlay() }
+        findViewById<Button>(R.id.btnOverlay).setOnClickListener { askOverlayPermission() }
         btnRole.setOnClickListener { requestDialerRole() }
 
         boxSearch = findViewById(R.id.boxSearch)
@@ -262,6 +264,40 @@ class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         if (selectMode) exitSelect() else super.onBackPressed()
+    }
+
+    private fun askOverlayPermission() {
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "অনুমতি ইতিমধ্যে দেওয়া আছে", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun askOverlay() {
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "ইতিমধ্যে চালু আছে", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "সেটিংস খোলা যায়নি", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun askBatteryExemption() {

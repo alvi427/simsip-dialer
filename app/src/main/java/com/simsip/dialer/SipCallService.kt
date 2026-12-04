@@ -37,23 +37,28 @@ class SipCallService : Service() {
             .addAction(Notification.Action.Builder(null, "কেটে দিন", hang).build())
             .setOngoing(true)
             .build()
-        // একসাথে মাইক+ফোনকল টাইপ, না হলে একটা একটা করে চেষ্টা। ব্যাকগ্রাউন্ডে সিস্টেম কিছু টাইপ আটকায়।
+
+        // মাইক-টাইপ আগে (এটা ছাড়া ব্যাকগ্রাউন্ডে মাইকে আওয়াজ আসে না)। ব্যর্থ হলে শেষে শুধু phoneCall।
         val types = listOf(
             "microphone+phoneCall" to (ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL),
-            "phoneCall" to ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
-            "microphone" to ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            "microphone" to ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            "phoneCall" to ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
         )
         var started = false
         val errors = StringBuilder()
         for ((name, t) in types) {
             try {
                 startForeground(1, n, t)
-                CrashLog.note(this, "fgs", "চালু: $name")
+                CrashLog.note(
+                    this, "fgs",
+                    "চালু: $name" + if (errors.isNotEmpty()) " | আগে ব্যর্থ: $errors" else ""
+                )
                 started = true
                 break
             } catch (e: Exception) {
-                errors.append(name).append('=').append(e.javaClass.simpleName).append(' ')
+                errors.append(name).append('=').append(e.javaClass.simpleName)
+                    .append(':').append((e.message ?: "").take(90)).append(" ; ")
             }
         }
         if (!started) {

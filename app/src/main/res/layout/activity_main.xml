@@ -229,6 +229,18 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="কলের অডিও ঠিক রাখতে: ব্যাটারি বিধিনিষেধ তুলুন" />
+                    <Button
+                        android:id="@+id/btnOverlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="কলের মাইক ঠিক রাখতে: অন্য অ্যাপের উপর দেখানোর অনুমতি" />
+                    <Button
+                        android:id="@+id/btnOverlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="ডায়ালার থেকে কলে মাইকের জন্য: ওপরে দেখানোর অনুমতি" />
                 </LinearLayout>
             </ScrollView>
         </FrameLayout>

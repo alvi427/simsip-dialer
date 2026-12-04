@@ -48,6 +48,7 @@ object SipManager {
 
     // ---- ডায়াগনস্টিক: মাইকে আসলেই আওয়াজ ঢুকছে কিনা মাপে ----
     private var micMax = -200f
+    private val micSeen = HashSet<Int>()
     private val micSampler: Runnable = object : Runnable {
         override fun run() {
             try {
@@ -57,11 +58,13 @@ object SipManager {
                 if (ctx != null && c != null && call != null && connectedAt > 0) {
                     val v = call.recordVolume
                     if (v > micMax) micMax = v
+                    micSeen.add(Math.round(v * 10))
                     val am = ctx.getSystemService(AudioManager::class.java)
                     val mi = ActivityManager.RunningAppProcessInfo()
                     ActivityManager.getMyMemoryState(mi)
                     CrashLog.note(ctx, "mic_level_dB", "max=" + "%.1f".format(java.util.Locale.US, micMax) +
-                        " now=" + "%.1f".format(java.util.Locale.US, v))
+                        " now=" + "%.1f".format(java.util.Locale.US, v) +
+                        " distinct=" + micSeen.size)
                     CrashLog.note(
                         ctx, "audio_state",
                         "mode=${am.mode} sysMicMute=${am.isMicrophoneMute} micEnabled=${c.isMicEnabled} " +
@@ -125,6 +128,7 @@ object SipManager {
                     if (connectedAt == 0L) {
                         connectedAt = SystemClock.elapsedRealtime()
                         micMax = -200f
+                        micSeen.clear()
                         main.post(micSampler)
                         if (telecomConn != null) scheduleAudioKick()
                     }

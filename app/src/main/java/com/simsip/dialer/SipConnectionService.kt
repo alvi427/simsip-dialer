@@ -47,6 +47,7 @@ class SipConnectionService : ConnectionService() {
         conn.setAddress(addr, TelecomManager.PRESENTATION_ALLOWED)
         conn.setDialing()
         SipManager.telecomConn = conn
+        OverlayBump.show(this)
         try {
             startActivity(
                 android.content.Intent(this, ForegroundBumpActivity::class.java)
@@ -60,6 +61,11 @@ class SipConnectionService : ConnectionService() {
             return Connection.createFailedConnection(
                 DisconnectCause(DisconnectCause.ERROR, "SIP অ্যাকাউন্ট বা মাইক্রোফোনের অনুমতি নেই")
             )
+        }
+        // অ্যাপ "দৃশ্যমান" ধরা পড়ার পর মাইক-সার্ভিস আবার চেষ্টা (কল চালু থাকলে)
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        for (d in longArrayOf(400, 1500)) {
+            h.postDelayed({ if (SipManager.isActive) SipCallService.start(applicationContext) }, d)
         }
         return conn
     }
